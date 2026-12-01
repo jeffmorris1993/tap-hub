@@ -334,6 +334,8 @@ export type AdminEventRow = {
   flyer_notes: string | null;
   flyer_uploaded_by: string | null;
   flyer_submitted_at: string | null;
+  /** Run of show jsonb — parse with parseRunOfShow, never cast. */
+  run_of_show: unknown;
 };
 
 const ADMIN_EVENT_FIELDS =
@@ -343,7 +345,8 @@ const ADMIN_EVENT_FIELDS =
   "submitted_by, reviewed_by, submitted_at, reviewed_at, " +
   "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day, " +
   "signup_questions, notify_emails, " +
-  "flyer_mode, flyer_status, flyer_path, flyer_request_notes, flyer_notes, flyer_uploaded_by, flyer_submitted_at";
+  "flyer_mode, flyer_status, flyer_path, flyer_request_notes, flyer_notes, flyer_uploaded_by, flyer_submitted_at, " +
+  "run_of_show";
 
 export async function listAllEvents(scope: string[] | null = null): Promise<AdminEventRow[]> {
   let q = supabaseAdmin().from("events").select(ADMIN_EVENT_FIELDS);

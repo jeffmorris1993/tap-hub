@@ -226,6 +226,33 @@ export async function getEventBySlug(slug: string): Promise<EventRow | null> {
   return (data?.[0] ?? null) as unknown as EventRow | null;
 }
 
+export type EventRunOfShowRow = {
+  id: string;
+  slug: string;
+  title: string;
+  starts_at: string;
+  /** Parse with parseRunOfShow, never cast. */
+  run_of_show: unknown;
+};
+
+/**
+ * Lean fetch for the public run-of-show page — the full EVENT_FIELDS payload
+ * isn't needed there, and keeping run_of_show out of EVENT_FIELDS keeps every
+ * other public event surface's payload small. Same published+approved gate as
+ * getEventBySlug; the page additionally requires run_of_show.published.
+ */
+export async function getEventRunOfShowBySlug(slug: string): Promise<EventRunOfShowRow | null> {
+  const { data, error } = await supabaseAdmin()
+    .from("events")
+    .select("id, slug, title, starts_at, run_of_show")
+    .eq("slug", slug)
+    .eq("published", true)
+    .eq("approval_status", "approved")
+    .limit(1);
+  if (error) throw error;
+  return (data?.[0] ?? null) as unknown as EventRunOfShowRow | null;
+}
+
 /** Events whose next computed occurrence falls on a specific date.
  *  Pass `now` to also drop instances whose end time has already passed. */
 export async function listEventsOnDate(dateIso: string, now?: Date): Promise<EventRow[]> {

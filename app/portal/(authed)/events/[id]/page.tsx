@@ -24,6 +24,7 @@ import {
 } from "../../../../../lib/attendance";
 import { detroitDayIso, upcomingOccurrences } from "../../../../../lib/event-calendar";
 import { supabaseAdmin } from "../../../../../lib/supabase/server";
+import { parseRunOfShow } from "../../../../../lib/run-of-show";
 
 export const dynamic = "force-dynamic";
 
@@ -151,6 +152,74 @@ export default async function EditEvent({ params }: { params: Promise<{ id: stri
         windows={checkinWindows}
         occurrences={occurrences}
       />
+
+      <RunOfShowCard eventId={event.id} runOfShow={event.run_of_show} />
     </div>
+  );
+}
+
+/** Entry point to the event's activity-timeline document. */
+function RunOfShowCard({ eventId, runOfShow }: { eventId: string; runOfShow: unknown }) {
+  const ros = parseRunOfShow(runOfShow);
+  const status = !ros ? "Not set up" : ros.published ? "Published" : "Draft";
+  const statusColor = !ros ? "#6a738b" : ros.published ? "#7ed996" : "#e7b84e";
+  return (
+    <section
+      style={{
+        marginTop: "36px",
+        background: "#121a2e",
+        border: "1px solid rgba(244,241,234,.08)",
+        borderRadius: "18px",
+        padding: "22px 24px",
+        display: "flex",
+        alignItems: "center",
+        gap: "14px",
+        flexWrap: "wrap",
+      }}
+    >
+      <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+        <h2
+          style={{
+            margin: 0,
+            fontSize: "11px",
+            fontWeight: 800,
+            letterSpacing: "0.14em",
+            textTransform: "uppercase",
+            color: "#e7b84e",
+          }}
+        >
+          Run of Show
+        </h2>
+        <p style={{ margin: "6px 0 0", fontSize: "12.5px", color: "#9aa3b8" }}>
+          The activity timeline for the day — categories, key moments, and a printable overview.
+        </p>
+      </div>
+      <span
+        style={{
+          fontSize: "11.5px",
+          fontWeight: 800,
+          color: statusColor,
+          border: `1px solid ${statusColor}55`,
+          borderRadius: "999px",
+          padding: "4px 12px",
+        }}
+      >
+        {status}
+      </span>
+      <Link
+        href={`/portal/events/${eventId}/run-of-show`}
+        style={{
+          background: "#e7b84e",
+          color: "#0b101c",
+          borderRadius: "9px",
+          padding: "9px 16px",
+          fontSize: "13px",
+          fontWeight: 800,
+          textDecoration: "none",
+        }}
+      >
+        {ros ? "Open editor" : "Set up"}
+      </Link>
+    </section>
   );
 }

@@ -1,0 +1,24 @@
+-- Run of show: a per-event activity-timeline document (modeled on the
+-- Christmas Family Night "Run of Show" PDF). One jsonb document per event:
+-- event window + venue meta, a key-moments strip, color-coded categories,
+-- stacked activities (each with one or more time segments, so "Basketball
+-- 7:00-8:30, paused, resume 9:00-10:30" is one activity), optional per-activity
+-- sub-schedules (the Family Feud breakout), and a planning checklist.
+--
+-- Why one jsonb column instead of tables: this is admin-owned ordered config,
+-- always read and written as a whole by a single editor screen, never queried
+-- row-wise and never joined — the same doctrine as events.signup_questions and
+-- forms.fields (see 20261118000000_standalone_forms.sql for the longer
+-- rationale). lib/run-of-show.ts owns the shape: parseRunOfShow() defensively
+-- parses this column (drops malformed entries, dedupes ids, clamps times), so
+-- a hand-edited bad value degrades instead of crashing a page.
+--
+-- Times inside the document are minutes past midnight, Detroit wall clock
+-- (the lib/clock.ts starts_at_minutes pattern) — never timestamps. The event's
+-- calendar date already lives on events.starts_at; storing wall-clock minutes
+-- sidesteps every UTC/DST conversion. Values past 1440 mean "after midnight".
+--
+-- A "published" flag inside the document gates the public share route
+-- (/events/<slug>/run-of-show); the server checks it on every read (service
+-- role everywhere, RLS on events stays as-is). null = no run of show yet.
+alter table public.events add column run_of_show jsonb;
