@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../lib/supabase/server";
-import { detroitDayIso, nextOccurrence } from "../../../../lib/event-calendar";
+import { detroitDayIso, isOccurrenceCanceled, nextOccurrence } from "../../../../lib/event-calendar";
 import type { RecurringEventFields } from "../../../../lib/events-occurrence";
 import { sendEventReminder } from "../../../../lib/email/event-reminder";
 import { CHURCH_TZ } from "../../../../lib/tz";
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
     .from("events")
     .select(
       "id, slug, title, location, starts_at, ends_at, " +
-        "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day",
+        "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day, canceled_dates",
     )
     .eq("published", true)
     .eq("approval_status", "approved");
@@ -85,6 +85,8 @@ export async function GET(request: Request) {
     // repeat runs (and manual triggers) from double-sending.
     if (occ.getTime() > windowEnd) continue;
     const occDate = detroitDayIso(occ);
+    // No reminders for a canceled occurrence.
+    if (isOccurrenceCanceled(ev, occDate)) continue;
 
     // Series-level signups (occurrence_date null) get a reminder for every
     // occurrence; dated signups only for their date.

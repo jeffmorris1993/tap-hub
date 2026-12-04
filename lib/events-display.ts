@@ -1,6 +1,6 @@
 import type { EventRow } from "./supabase/queries";
 import { recurrenceLabel, type RecurringEventFields } from "./events-occurrence";
-import { detroitDayIso, nextOccurrence, upcomingOccurrences } from "./event-calendar";
+import { detroitDayIso, isOccurrenceCanceled, nextOccurrence, upcomingOccurrences } from "./event-calendar";
 import { CHURCH_TZ } from "./tz";
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -110,6 +110,9 @@ export type DisplayEvent = EventRow & {
   nextOccurrenceIso: string | null;
   /** True when there's a future occurrence visitors can still sign up for. */
   signupOpen: boolean;
+  /** True when the occurrence this card points at is canceled — rendered
+   *  with a "Canceled" treatment, never silently hidden. */
+  canceled: boolean;
 };
 
 /** Builds the card-ready event using its next occurrence on or after `fromDate`. */
@@ -140,6 +143,7 @@ export function toDisplayEvent(row: EventRow, fromDate: Date = new Date()): Disp
     hue: hueFromSlug(row.slug),
     nextOccurrenceIso: next ? next.toISOString() : null,
     signupOpen: next !== null || stillRunning,
+    canceled: next !== null && isOccurrenceCanceled(row, detroitDayIso(next)),
   };
 }
 
@@ -205,7 +209,8 @@ export function toDisplayOccurrence(row: EventRow, start: Date, fromDate: Date =
     }),
     hue: hueFromSlug(row.slug),
     nextOccurrenceIso: start.toISOString(),
-    signupOpen: true,
+    signupOpen: !isOccurrenceCanceled(row, date),
+    canceled: isOccurrenceCanceled(row, date),
     occurrenceDate: date,
     occurrenceIso: start.toISOString(),
     occurrenceKey: `${row.slug}:${date}`,

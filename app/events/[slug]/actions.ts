@@ -4,7 +4,8 @@ import { supabaseAdmin } from "../../../lib/supabase/server";
 import { supabaseSession } from "../../../lib/supabase/auth";
 import {
   detroitDayIso,
-  nextOccurrence,
+  isOccurrenceCanceled,
+  nextActiveOccurrence,
   occurrenceOnDate,
 } from "../../../lib/event-calendar";
 import type { RecurringEventFields } from "../../../lib/events-occurrence";
@@ -104,12 +105,19 @@ export async function submitEventSignup(input: EventSignupInput): Promise<EventS
       if (occ.getTime() < now.getTime()) {
         return { ok: false, error: "That date has already passed — pick an upcoming one." };
       }
+      if (isOccurrenceCanceled(row as RecurringEventFields, input.occurrenceDate)) {
+        return { ok: false, error: "That date has been canceled — pick another one." };
+      }
       occurrenceDate = input.occurrenceDate;
     } else {
-      // Older clients (or direct calls) without a date join the next one.
-      const next = nextOccurrence(row as RecurringEventFields, now);
+      // Older clients (or direct calls) without a date join the next date
+      // that's actually happening.
+      const next = nextActiveOccurrence(row as RecurringEventFields, now);
       occurrenceDate = next ? detroitDayIso(next) : null;
     }
+  } else if (isOccurrenceCanceled(row as RecurringEventFields, detroitDayIso(new Date(row.starts_at)))) {
+    // A canceled one-off event takes no new signups.
+    return { ok: false, error: "This event has been canceled." };
   }
 
   // Link the signup to the signed-in account when there is one, so it shows

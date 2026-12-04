@@ -1,0 +1,18 @@
+-- Per-occurrence event cancellation. canceled_dates lists the Detroit
+-- calendar days (YYYY-MM-DD) on which the event does NOT happen: a single
+-- date of a recurring series ("the Sisterhood workout this Saturday"), or a
+-- one-off event's own date (= the whole event is canceled).
+--
+-- Deliberately a date[] on events rather than a mirror of
+-- checkin_occurrence_overrides: cancellations ride EVENT_FIELDS /
+-- ADMIN_EVENT_FIELDS into every surface with zero extra queries, and unlike
+-- the attendance overrides they must be *visible* — a canceled occurrence
+-- still renders on the events list, detail page, today view, and week
+-- lookahead with a "Canceled" treatment instead of silently disappearing
+-- (lib/event-calendar.ts isOccurrenceCanceled + lib/events-display.ts carry
+-- the flag). Reminder emails, new signups, and calendar exports (ICS/Google
+-- EXDATE) skip canceled dates.
+--
+-- null/empty = nothing canceled. Dates are never auto-pruned; past entries
+-- are harmless and keep the audit trail in the row.
+alter table public.events add column canceled_dates date[];

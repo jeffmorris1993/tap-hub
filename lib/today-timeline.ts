@@ -1,6 +1,7 @@
 import type { ScheduleRow, RowStatus, RowView } from "./clock";
 import type { DisplayEvent } from "./events-display";
-import { detroitMinutesOf } from "./tz";
+import { detroitDateIso, detroitMinutesOf } from "./tz";
+import { isOccurrenceCanceled } from "./event-calendar";
 
 /** A row in the unified "Today" timeline — comes from either the standard
  *  schedule_today rhythm or a one-off / recurring event instance today. */
@@ -50,26 +51,31 @@ function eventToTimeline(e: DisplayEvent, nowMinutes: number): TimelineRow {
     const end = new Date(e.ends_at);
     durationMinutes = Math.max(0, Math.round((end.getTime() - start.getTime()) / 60000));
   }
+  // Canceled occurrences stay on the timeline (people check /today to see
+  // what's on) but read as canceled and count as done, never "live".
+  // Checked against *today's* date, not e.canceled: once today's instance
+  // has started, the DisplayEvent flag points at the following occurrence.
+  const canceled = isOccurrenceCanceled(e, detroitDateIso());
   // All-day events pin to the top of the list and show "All day" instead of
   // a midnight timestamp, staying "live" for the whole day.
   if (e.all_day) {
     return {
-      label: e.title,
+      label: canceled ? `${e.title} — Canceled` : e.title,
       where: e.location,
       time: "All",
       ampm: "day",
-      status: "live",
+      status: canceled ? "done" : "live",
       href: `/events/${e.slug}`,
       sortMinutes: -1,
     };
   }
   const t = formatTime(startMinutes);
   return {
-    label: e.title,
+    label: canceled ? `${e.title} — Canceled` : e.title,
     where: e.location,
     time: t.time,
     ampm: t.ampm,
-    status: statusFor(startMinutes, durationMinutes, nowMinutes),
+    status: canceled ? "done" : statusFor(startMinutes, durationMinutes, nowMinutes),
     href: `/events/${e.slug}`,
     sortMinutes: startMinutes,
   };

@@ -140,6 +140,23 @@ export function EventsList({ events }: { events: DisplayOccurrence[] }) {
                   const accent = ANNOUNCEMENT_COLORS[e.category];
                   return (
                     <span style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap" }}>
+                      {e.canceled && (
+                        <span
+                          style={{
+                            display: "inline-block",
+                            background: "rgba(255,138,138,.16)",
+                            color: "#ff8a8a",
+                            fontSize: "9.5px",
+                            fontWeight: 800,
+                            letterSpacing: "0.1em",
+                            textTransform: "uppercase",
+                            padding: "5px 9px",
+                            borderRadius: "6px",
+                          }}
+                        >
+                          Canceled
+                        </span>
+                      )}
                       <span
                         style={{
                           display: "inline-block",

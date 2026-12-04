@@ -35,7 +35,7 @@ type CalendarEventRow = RecurringEventFields & {
 const EVENT_SELECT =
   "id, slug, title, description_long, location, starts_at, ends_at, " +
   "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day, " +
-  "google_calendar_event_id";
+  "canceled_dates, google_calendar_event_id";
 
 function siteUrl(): string {
   return process.env.NEXT_PUBLIC_SITE_URL ?? "https://tap-hub-theta.vercel.app";
@@ -85,8 +85,36 @@ function buildBody(row: CalendarEventRow): Record<string, unknown> {
     description: `${row.description_long}\n\n${siteUrl()}/events/${row.slug}`,
     location: row.location,
     ...startEnd,
-    ...(rrule ? { recurrence: [`RRULE:${rrule}`] } : { recurrence: [] }),
+    ...(rrule
+      ? {
+          recurrence: [
+            `RRULE:${rrule}`,
+            // Canceled occurrences drop out of the synced series.
+            ...(row.canceled_dates?.length
+              ? row.all_day
+                ? [`EXDATE;VALUE=DATE:${row.canceled_dates.map((d) => d.replace(/-/g, "")).join(",")}`]
+                : [
+                    `EXDATE;TZID=${CHURCH_TZ}:${row.canceled_dates
+                      .map((d) => `${d.replace(/-/g, "")}T${detroitWallTimeStamp(start)}`)
+                      .join(",")}`,
+                  ]
+              : []),
+          ],
+        }
+      : { recurrence: [] }),
   };
+}
+
+/** HHMMSS of the series' Detroit wall-clock start, for EXDATE instances. */
+function detroitWallTimeStamp(start: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: CHURCH_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(start);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${get("hour")}${get("minute")}00`;
 }
 
 async function storeGoogleId(eventId: string, googleId: string | null): Promise<void> {

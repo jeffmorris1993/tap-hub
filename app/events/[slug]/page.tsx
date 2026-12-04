@@ -3,6 +3,7 @@ import { getEventBySlug } from "../../../lib/supabase/queries";
 import { toDisplayEvent, toDisplayOccurrence, type DisplayEvent } from "../../../lib/events-display";
 import {
   detroitDayIso,
+  isOccurrenceCanceled,
   nextOccurrence,
   occurrenceOnDate,
   upcomingOccurrences,
@@ -79,10 +80,14 @@ export default async function EventDetail({
   const choices: OccurrenceChoice[] =
     event.recurrence_kind === "none"
       ? []
-      : upcomingOccurrences(event, 4, now).map((d) => ({
-          date: detroitDayIso(d),
-          label: d.toLocaleDateString("en-US", { timeZone: CHURCH_TZ, month: "short", day: "numeric" }),
-        }));
+      : upcomingOccurrences(event, 4, now).map((d) => {
+          const date = detroitDayIso(d);
+          return {
+            date,
+            label: d.toLocaleDateString("en-US", { timeZone: CHURCH_TZ, month: "short", day: "numeric" }),
+            canceled: isOccurrenceCanceled(event, date),
+          };
+        });
 
   // Anchor the card display on the selected occurrence so the date chip and
   // whenText match the date the visitor tapped.

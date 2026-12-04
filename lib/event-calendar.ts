@@ -248,6 +248,34 @@ export function isSeriesOver(event: RecurringEventFields, todayIso: string): boo
 }
 
 /**
+ * Whether the event is canceled on a specific Detroit calendar day.
+ * Occurrence math stays cancellation-blind (a canceled occurrence still
+ * computes, so surfaces can render it with a "Canceled" badge); silent
+ * consumers — the reminder cron, new signups, calendar exports — check this
+ * and skip.
+ */
+export function isOccurrenceCanceled(event: RecurringEventFields, dateIso: string): boolean {
+  return !!event.canceled_dates?.includes(dateIso);
+}
+
+/**
+ * The next occurrence that is actually happening (skips canceled dates).
+ * For "what's coming up" summaries where a canceled date shouldn't be the
+ * headline; bounded so a fully-canceled stretch can't loop forever.
+ */
+export function nextActiveOccurrence(event: RecurringEventFields, now: Date = new Date()): Date | null {
+  let cursor = now;
+  for (let i = 0; i < 50; i++) {
+    const occ = nextOccurrence(event, cursor);
+    if (!occ) return null;
+    if (!isOccurrenceCanceled(event, detroitDayIso(occ))) return occ;
+    if (event.recurrence_kind === "none") return null;
+    cursor = new Date(occ.getTime() + 60000);
+  }
+  return null;
+}
+
+/**
  * The next `count` occurrence starts (a single item for one-off events, or
  * fewer than `count` when the series ends first).
  */
@@ -434,6 +462,14 @@ export function buildEventIcs(event: CalendarEventInput, pageUrl?: string, opts:
     `DTSTART;TZID=${CHURCH_TZ}:${wallStamp(detroitWall(start))}`,
     `DTEND;TZID=${CHURCH_TZ}:${wallStamp(detroitWall(end))}`,
     ...(rrule ? [`RRULE:${rrule}`] : []),
+    // Canceled dates drop out of the imported series (instance start time on
+    // each canceled day). Only meaningful alongside an RRULE.
+    ...(rrule && event.canceled_dates?.length
+      ? event.canceled_dates.map((d) => {
+          const w = detroitWall(start);
+          return `EXDATE;TZID=${CHURCH_TZ}:${d.replace(/-/g, "")}T${pad(w.hh)}${pad(w.mm)}00`;
+        })
+      : []),
     `SUMMARY:${escapeIcsText(event.title)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
     `LOCATION:${escapeIcsText(event.location)}`,

@@ -50,6 +50,12 @@ export type RecurringEventFields = {
   recurrence_until: string | null;
   /** Date-only event: hide times, render as a day/date-range. */
   all_day?: boolean | null;
+  /** Detroit days (YYYY-MM-DD) on which this event is canceled. The
+   *  occurrence engine stays cancellation-blind — canceled occurrences still
+   *  compute and render (with a "Canceled" badge); only silent consumers
+   *  (reminders, new signups, calendar exports) skip them. See
+   *  isOccurrenceCanceled in lib/event-calendar.ts. */
+  canceled_dates?: string[] | null;
 };
 
 const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

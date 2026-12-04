@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "./supabase/server";
 import { listPublishedEvents } from "./supabase/queries";
 import type { RecurringEventFields } from "./events-occurrence";
-import { nextOccurrence } from "./event-calendar";
+import { nextActiveOccurrence } from "./event-calendar";
 import { CHURCH_TZ, detroitDateIso, localToUtcIso } from "./tz";
 import {
   ANNOUNCEMENT_CATEGORIES,
@@ -171,7 +171,10 @@ export async function listAnnouncements(): Promise<Announcement[]> {
     const firstStart = new Date(e.starts_at);
     if (firstStart.getTime() <= now.getTime()) return [];
 
-    const next = nextOccurrence(e as RecurringEventFields, todayStart);
+    // Skip canceled dates — the card should headline the next occurrence
+    // that's actually happening (a manual cancellation announcement carries
+    // the news; this card shouldn't advertise the canceled day).
+    const next = nextActiveOccurrence(e as RecurringEventFields, todayStart);
     if (!next) return [];
     const startIso = next.toISOString();
     const endIso = e.ends_at && e.recurrence_kind === "none" ? e.ends_at : null;

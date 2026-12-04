@@ -25,6 +25,7 @@ import {
 import { detroitDayIso, upcomingOccurrences } from "../../../../../lib/event-calendar";
 import { supabaseAdmin } from "../../../../../lib/supabase/server";
 import { parseRunOfShow } from "../../../../../lib/run-of-show";
+import { CancelOccurrencesCard, type CancelableOccurrence } from "./CancelOccurrencesCard";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,17 @@ export default async function EditEvent({ params }: { params: Promise<{ id: stri
     },
   );
 
+  // Upcoming dates + any stored cancellations not in that window (so a
+  // canceled far-out date can still be restored).
+  const todayIso = detroitDayIso(new Date());
+  const canceledSet = new Set(event.canceled_dates ?? []);
+  const cancelable: CancelableOccurrence[] = [
+    ...occurrences.map((o) => ({ date: o.date, label: o.label, canceled: canceledSet.has(o.date) })),
+    ...(event.canceled_dates ?? [])
+      .filter((d) => d >= todayIso && !occurrences.some((o) => o.date === d))
+      .map((d) => ({ date: d, label: fmtDateIso(d), canceled: true })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+
   return (
     <div>
       <Link
@@ -154,6 +166,12 @@ export default async function EditEvent({ params }: { params: Promise<{ id: stri
       />
 
       <RunOfShowCard eventId={event.id} runOfShow={event.run_of_show} />
+
+      <CancelOccurrencesCard
+        eventId={event.id}
+        isRecurring={event.recurrence_kind !== "none"}
+        items={cancelable}
+      />
     </div>
   );
 }

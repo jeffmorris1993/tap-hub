@@ -21,7 +21,7 @@ import { FlyerLightbox } from "../../../components/FlyerLightbox";
 import { flyerPublicUrl } from "../../../lib/flyers";
 
 /** One upcoming date of a recurring series, for the date switcher. */
-export type OccurrenceChoice = { date: string; label: string };
+export type OccurrenceChoice = { date: string; label: string; canceled?: boolean };
 /** The server-resolved occurrence this page is anchored on. */
 export type SelectedOccurrence = { date: string; iso: string; label: string };
 
@@ -623,6 +623,30 @@ export function EventDetailView({
           </div>
 
           <div style={{ padding: "20px 18px" }}>
+            {event.canceled && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  background: "rgba(181,50,65,.14)",
+                  border: "1px solid rgba(255,138,138,.4)",
+                  borderRadius: "14px",
+                  padding: "14px 16px",
+                  marginBottom: "14px",
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff8a8a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M8 8l8 8M16 8l-8 8" />
+                </svg>
+                <span style={{ color: "#ffd1d1", fontSize: "13.5px", fontWeight: 700, lineHeight: 1.45 }}>
+                  {event.recurrence_kind !== "none" && occurrence
+                    ? `Canceled for ${occurrence.label} — the rest of the series is still on.`
+                    : "This event has been canceled."}
+                </span>
+              </div>
+            )}
             <div
               style={{
                 display: "flex",
@@ -671,11 +695,14 @@ export function EventDetailView({
                               borderRadius: "7px",
                               fontSize: "12px",
                               fontWeight: 700,
-                              textDecoration: "none",
-                              background: on ? "#e7b84e" : "#1a2438",
-                              color: on ? "#0b101c" : "#cdd3e0",
-                              border: `1px solid ${on ? "#e7b84e" : "rgba(244,241,234,.12)"}`,
+                              textDecoration: c.canceled ? "line-through" : "none",
+                              background: on ? (c.canceled ? "rgba(181,50,65,.25)" : "#e7b84e") : "#1a2438",
+                              color: c.canceled ? "#ff8a8a" : on ? "#0b101c" : "#cdd3e0",
+                              border: c.canceled
+                                ? "1px dashed rgba(255,138,138,.5)"
+                                : `1px solid ${on ? "#e7b84e" : "rgba(244,241,234,.12)"}`,
                             }}
+                            title={c.canceled ? "Canceled" : undefined}
                           >
                             {c.label}
                           </Link>

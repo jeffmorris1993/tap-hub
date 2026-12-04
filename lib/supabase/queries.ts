@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "./server";
 import type { ScheduleRow } from "../clock";
 import type { RecurrenceKind, RecurringEventFields } from "../events-occurrence";
-import { isSeriesOver, occurrenceOnDate } from "../event-calendar";
+import { isOccurrenceCanceled, isSeriesOver, occurrenceOnDate } from "../event-calendar";
 import { detroitNow, detroitDateIso, detroitMinutesOf, fmtDetroitTime } from "../tz";
 
 export { EVENT_CATEGORIES, type EventCategory } from "../event-categories";
@@ -35,6 +35,8 @@ export type EventRow = {
   /** Approved marketing flyer, when the event has one. */
   flyer_path: string | null;
   flyer_status: "none" | "awaiting_design" | "submitted" | "approved" | "rejected";
+  /** Detroit days (YYYY-MM-DD) on which this event is canceled. */
+  canceled_dates: string[] | null;
 };
 
 export type WeekLookaheadRow = {
@@ -66,7 +68,7 @@ const EVENT_FIELDS =
   "slug, title, description_long, category, starts_at, ends_at, location, " +
   "cost, accepts_rsvps, signup_mode, allow_volunteers, registration_url, registration_label, " +
   "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day, signup_questions, " +
-  "flyer_path, flyer_status";
+  "flyer_path, flyer_status, canceled_dates";
 
 /** Standard schedule for a specific day_of_week (Detroit-local active-date filter). */
 export async function getScheduleForDayOfWeek(dayOfWeek: number): Promise<ScheduleRow[]> {
@@ -151,11 +153,14 @@ export async function getDerivedWeekLookahead(now: Date = detroitNow()): Promise
     for (const e of events) {
       const occ = occurrenceOnDate(e as RecurringEventFields, dateIso);
       if (occ) {
+        const canceled = isOccurrenceCanceled(e as RecurringEventFields, dateIso);
         items.push({
           row: {
             day_label: dayLabel,
             title: e.title,
-            detail: `${fmtDetroitTime(occ.toISOString())} · ${e.location}`,
+            detail: canceled
+              ? `Canceled · was ${fmtDetroitTime(occ.toISOString())}`
+              : `${fmtDetroitTime(occ.toISOString())} · ${e.location}`,
           },
           startMinutes: detroitMinutesOf(occ),
         });

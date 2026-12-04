@@ -5,7 +5,12 @@ import { redirect } from "next/navigation";
 import { supabaseAdmin } from "../../../../lib/supabase/server";
 import { listApproverEmails } from "../../../../lib/approvers";
 import { assertLead, getPortalUser, type PortalUser } from "../../../../lib/portal-auth";
-import { recurrenceLabel, type RecurrenceKind } from "../../../../lib/events-occurrence";
+import {
+  recurrenceLabel,
+  type RecurrenceKind,
+  type RecurringEventFields,
+} from "../../../../lib/events-occurrence";
+import { occurrenceOnDate } from "../../../../lib/event-calendar";
 import {
   notifyApproversOfSubmission,
   notifySubmitterOfApproval,
@@ -602,4 +607,65 @@ export async function republishEvent(id: string): Promise<EventActionResult> {
 export async function currentUserCanApprove(): Promise<boolean> {
   const pu = await getPortalUser();
   return pu?.role === "pastoral";
+}
+
+/**
+ * Cancel (or restore) one occurrence of an event. The occurrence stays
+ * visible everywhere with a "Canceled" treatment — this never hides or
+ * unpublishes anything. Reminders, new signups, and calendar exports skip
+ * canceled dates (lib/event-calendar.ts isOccurrenceCanceled). For a one-off
+ * event, canceling its only date cancels the event.
+ */
+export async function setEventOccurrenceCanceled(
+  id: string,
+  dateIso: string,
+  canceled: boolean,
+): Promise<EventActionResult> {
+  const pu = await requireStaff();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+    return { ok: false, error: "That date doesn't look right." };
+  }
+  const { data, error: loadError } = await supabaseAdmin()
+    .from("events")
+    .select(
+      "id, slug, category, starts_at, ends_at, google_calendar_event_id, canceled_dates, " +
+        "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day",
+    )
+    .eq("id", id)
+    .limit(1);
+  if (loadError) return { ok: false, error: loadError.message };
+  const event = data?.[0] as unknown as
+    | (RecurringEventFields & {
+        slug: string;
+        category: string;
+        google_calendar_event_id: string | null;
+        canceled_dates: string[] | null;
+      })
+    | undefined;
+  if (!event) return { ok: false, error: "That event no longer exists." };
+  if (!inScope(pu, event.category)) {
+    return { ok: false, error: "This event isn't in your ministries." };
+  }
+  // Only genuine dates of the series can be canceled (restore is lenient so
+  // a stray entry can always be cleaned up).
+  if (canceled && !occurrenceOnDate(event, dateIso)) {
+    return { ok: false, error: "That date isn't part of this event's schedule." };
+  }
+
+  const current = event.canceled_dates ?? [];
+  const next = canceled
+    ? [...new Set([...current, dateIso])].sort()
+    : current.filter((d) => d !== dateIso);
+  const { error } = await supabaseAdmin()
+    .from("events")
+    .update({ canceled_dates: next.length > 0 ? next : null })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+
+  // Synced calendars pick up the EXDATE change.
+  if (event.google_calendar_event_id) await syncEventToCalendar(id);
+  revalidateAllEventSurfaces(event.slug);
+  revalidatePath(`/portal/events/${id}`);
+  revalidatePath("/announcements");
+  return { ok: true, id };
 }
