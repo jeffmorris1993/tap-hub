@@ -48,7 +48,7 @@ export default async function Hub() {
           >
             <Greeting />
             <br />
-            <span style={{ color: "#e7b84e" }}>Get plugged in.</span>
+            <span style={{ color: "#e7b84e" }}>Get connected.</span>
           </h1>
           <p
             style={{
@@ -59,7 +59,7 @@ export default async function Hub() {
               marginTop: "10px",
             }}
           >
-            Tap below for everything happening at Nehemiah&apos;s Temple and how to get connected.
+            Tap below for everything happening at Nehemiah&apos;s Temple and ways to get involved.
           </p>
         </div>
 

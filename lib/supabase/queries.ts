@@ -22,6 +22,8 @@ export type EventRow = {
    *  (gifting, contributing) — no "attending for sure?" question. */
   signup_mode: "attend" | "participate";
   allow_volunteers: boolean;
+  /** Surface the event as a card on the public Announcements tab. */
+  announce: boolean;
   registration_url: string | null;
   registration_label: string | null;
   recurrence_kind: RecurrenceKind;
@@ -66,7 +68,7 @@ export type ParentResourceRow = {
 
 const EVENT_FIELDS =
   "slug, title, description_long, category, starts_at, ends_at, location, " +
-  "cost, accepts_rsvps, signup_mode, allow_volunteers, registration_url, registration_label, " +
+  "cost, accepts_rsvps, signup_mode, allow_volunteers, announce, registration_url, registration_label, " +
   "recurrence_kind, recurrence_interval, recurrence_bydays, recurrence_count, recurrence_until, all_day, signup_questions, " +
   "flyer_path, flyer_status, canceled_dates";
 

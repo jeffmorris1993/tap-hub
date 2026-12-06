@@ -41,7 +41,7 @@ export type EventFormInput = {
   slug: string;
   title: string;
   description_long: string;
-  category: "Youth" | "Sisterhood" | "Brotherhood" | "Marriage" | "Music" | "General";
+  category: "Youth" | "Sisterhood" | "Brotherhood" | "Marriage" | "Music" | "Outreach" | "General";
   /** ISO datetime-local string (e.g. "2026-04-05T12:00") in local time. */
   starts_at_local: string;
   ends_at_local: string;
@@ -52,6 +52,9 @@ export type EventFormInput = {
    *  commitment (gifting, contributing) with no attendance question. */
   signup_mode: "attend" | "participate";
   allow_volunteers: boolean;
+  /** Surface the event on the public Announcements tab. Omitted (older
+   *  callers, e.g. agent tools) = leave the stored value alone. */
+  announce?: boolean;
   registration_url: string | null;
   registration_label: string | null;
   recurrence_kind: RecurrenceKind;
@@ -203,6 +206,7 @@ export async function saveEvent(input: EventFormInput): Promise<EventActionResul
     accepts_rsvps: input.accepts_rsvps,
     signup_mode: input.signup_mode === "participate" ? "participate" : "attend",
     allow_volunteers: input.allow_volunteers,
+    ...(input.announce !== undefined ? { announce: input.announce } : {}),
     registration_url: input.registration_url?.trim() ? input.registration_url.trim() : null,
     registration_label: input.registration_label?.trim() ? input.registration_label.trim() : null,
     cost: input.cost?.trim() ? input.cost.trim() : null,

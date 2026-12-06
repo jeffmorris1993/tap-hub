@@ -163,6 +163,10 @@ export async function listAnnouncements(): Promise<Announcement[]> {
   const todayStart = todayStartIso ? new Date(todayStartIso) : now;
 
   const fromEvents: Announcement[] = events.flatMap((e) => {
+    // Opted out of the announcements feed (usually because a manual
+    // announcement covers it). The event stays on /events and its signup page.
+    if (e.announce === false) return [];
+
     // Skip events that have already kicked off. For a one-time event the
     // nextOccurrence check below catches it; for a recurring series we
     // need this explicit gate so a multi-week program doesn't keep

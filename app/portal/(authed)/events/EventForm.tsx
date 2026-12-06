@@ -20,7 +20,7 @@ import { parseSignupQuestions, type SignupQuestions } from "../../../../lib/even
 import { FlyerSection } from "./FlyerSection";
 import type { FlyerMode, FlyerStatus } from "../../../../lib/flyers";
 
-const CATEGORIES = ["Youth", "Sisterhood", "Brotherhood", "Marriage", "Music", "General"] as const;
+const CATEGORIES = ["Youth", "Sisterhood", "Brotherhood", "Marriage", "Music", "Outreach", "General"] as const;
 const RECURRENCE_KINDS = [
   { value: "none", label: "Doesn't repeat" },
   { value: "daily", label: "Daily" },
@@ -84,7 +84,7 @@ type Initial = {
   slug?: string;
   title?: string;
   description_long?: string;
-  category?: "Youth" | "Sisterhood" | "Brotherhood" | "Marriage" | "Music" | "General";
+  category?: "Youth" | "Sisterhood" | "Brotherhood" | "Marriage" | "Music" | "Outreach" | "General";
   starts_at?: string | null;
   ends_at?: string | null;
   location?: string;
@@ -92,6 +92,7 @@ type Initial = {
   accepts_rsvps?: boolean;
   signup_mode?: "attend" | "participate";
   allow_volunteers?: boolean;
+  announce?: boolean;
   registration_url?: string | null;
   registration_label?: string | null;
   published?: boolean;
@@ -156,6 +157,7 @@ export function EventForm({
     initial?.signup_mode ?? "attend",
   );
   const [allowVolunteers, setAllowVolunteers] = useState(initial?.allow_volunteers ?? true);
+  const [announce, setAnnounce] = useState(initial?.announce ?? true);
   const [cost, setCost] = useState(initial?.cost ?? "");
   const [registrationUrl, setRegistrationUrl] = useState(initial?.registration_url ?? "");
   const [registrationLabel, setRegistrationLabel] = useState(initial?.registration_label ?? "");
@@ -222,6 +224,7 @@ export function EventForm({
       accepts_rsvps: acceptsRsvps,
       signup_mode: signupMode,
       allow_volunteers: allowVolunteers,
+      announce,
       registration_url: registrationUrl.trim() || null,
       registration_label: registrationLabel.trim() || null,
       cost: cost.trim() || null,
@@ -752,6 +755,23 @@ export function EventForm({
           style={{ width: "18px", height: "18px", accentColor: "#e7b84e" }}
         />
         Allow volunteer signups
+      </label>
+      <label
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          color: "#cdd3e0",
+          fontSize: "13.5px",
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={announce}
+          onChange={(e) => setAnnounce(e.target.checked)}
+          style={{ width: "18px", height: "18px", accentColor: "#e7b84e" }}
+        />
+        Also show on the Announcements tab (uncheck if a separate announcement covers it)
       </label>
 
       <div style={{ gridColumn: "1 / -1" }}>

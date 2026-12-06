@@ -21,7 +21,7 @@ export type UserRow = {
   sharesName: boolean;
 };
 
-const MINISTRIES = ["Youth", "Sisterhood", "Brotherhood", "Marriage", "Music"];
+const MINISTRIES = ["Youth", "Sisterhood", "Brotherhood", "Marriage", "Music", "Outreach"];
 
 function Row({ user, isSelf }: { user: UserRow; isSelf: boolean }) {
   const [editing, setEditing] = useState(false);

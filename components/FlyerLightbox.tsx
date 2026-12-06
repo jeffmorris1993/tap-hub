@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * "Show flyer" button + full-screen lightbox on the public event page.
@@ -121,7 +122,11 @@ export function FlyerLightbox({ flyerUrl, title }: { flyerUrl: string; title: st
         Show flyer
       </button>
 
-      {open && (
+      {/* Portaled to <body>: the page wrappers keep a persistent transform
+          (slide-in animation with fill-mode both), which would otherwise make
+          them the containing block for this fixed overlay — on phones that
+          centered the flyer against the full page height, way below the fold. */}
+      {open && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -136,11 +141,13 @@ export function FlyerLightbox({ flyerUrl, title }: { flyerUrl: string; title: st
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
+            overflowY: "auto",
             padding: "20px",
           }}
         >
-          <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: "min(430px, 100%)", width: "100%" }}>
+          {/* margin auto centers when short but lets tall content scroll from
+              the top, so the close button stays reachable on short screens. */}
+          <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: "min(430px, 100%)", width: "100%", margin: "auto" }}>
             <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
               <button
                 type="button"
@@ -188,7 +195,8 @@ export function FlyerLightbox({ flyerUrl, title }: { flyerUrl: string; title: st
               {note ?? "Share opens your phone's share sheet — Facebook, Instagram, Messages…"}
             </p>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

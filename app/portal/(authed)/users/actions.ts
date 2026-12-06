@@ -11,7 +11,7 @@ import { isAllowedAdminEmail } from "../../../../lib/supabase/auth";
 import { supabaseAdmin } from "../../../../lib/supabase/server";
 
 const ROLES: PortalRole[] = ["member", "lead", "pastoral"];
-const MINISTRIES = ["Youth", "Sisterhood", "Brotherhood", "Marriage", "Music"];
+const MINISTRIES = ["Youth", "Sisterhood", "Brotherhood", "Marriage", "Music", "Outreach"];
 
 export type UpdateRoleInput = {
   profileId: string;

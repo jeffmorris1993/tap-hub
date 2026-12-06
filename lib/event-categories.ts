@@ -8,6 +8,7 @@ export type EventCategory =
   | "Brotherhood"
   | "Marriage"
   | "Music"
+  | "Outreach"
   | "General";
 
 export const EVENT_CATEGORIES: EventCategory[] = [
@@ -16,5 +17,6 @@ export const EVENT_CATEGORIES: EventCategory[] = [
   "Brotherhood",
   "Marriage",
   "Music",
+  "Outreach",
   "General",
 ];
