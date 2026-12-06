@@ -134,7 +134,9 @@ export default async function EditEvent({ params }: { params: Promise<{ id: stri
         canApprove={canApprove}
         allowedCategories={pu.role === "pastoral" ? undefined : pu.ministries}
       />
-      {event.accepts_rsvps || event.allow_volunteers ? (
+      {/* Existing signups stay visible even after signups are closed (both
+          toggles off) — closing the form shouldn't hide collected data. */}
+      {event.accepts_rsvps || event.allow_volunteers || signups.length > 0 ? (
         <SignupsList
           signups={signups}
           acceptsRsvps={event.accepts_rsvps}
