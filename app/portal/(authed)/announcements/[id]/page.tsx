@@ -6,6 +6,8 @@ import { AnnouncementForm } from "../AnnouncementForm";
 import { currentUserCanApprove, type ApprovalStatus } from "../actions";
 import { listLinkableEvents } from "../../../../../lib/event-picker";
 import { requireLead } from "../../../../../lib/portal-auth";
+import { countPollSubmissions, parsePollQuestions } from "../../../../../lib/polls";
+import type { SignupField } from "../../../../../lib/event-signup-forms";
 
 export const dynamic = "force-dynamic";
 
@@ -29,12 +31,16 @@ type Row = {
   poll_closes_at: string | null;
   poll_notify_emails: string[] | null;
   poll_results_sent_at: string | null;
+  poll_questions: unknown;
+  poll_collect_identity: boolean;
+  poll_show_results: boolean;
 };
 
 const FIELDS =
   "id, category, title, body, date_label, expires_at, pinned, published, link_url, action_label, " +
   "approval_status, approval_notes, submitted_by, reviewed_by, " +
-  "kind, hero, poll_closes_at, poll_notify_emails, poll_results_sent_at";
+  "kind, hero, poll_closes_at, poll_notify_emails, poll_results_sent_at, " +
+  "poll_questions, poll_collect_identity, poll_show_results";
 
 export default async function EditAnnouncement({ params }: { params: Promise<{ id: string }> }) {
   const pu = await requireLead();
@@ -51,38 +57,45 @@ export default async function EditAnnouncement({ params }: { params: Promise<{ i
   // announcements are visible on the list but managed by pastoral).
   if (pu.role !== "pastoral" && !pu.ministries.includes(row.category)) notFound();
 
-  let pollOptions: string[] | undefined;
-  let pollVoteCount = 0;
+  let pollQuestions: SignupField[] | undefined;
+  let pollSubmissionCount = 0;
   if (row.kind === "poll") {
-    const sb = supabaseAdmin();
-    const [optRes, voteRes] = await Promise.all([
-      sb
-        .from("poll_options")
-        .select("label, position")
-        .eq("announcement_id", row.id)
-        .order("position", { ascending: true }),
-      sb.from("poll_votes").select("id", { count: "exact", head: true }).eq("announcement_id", row.id),
-    ]);
-    pollOptions = ((optRes.data ?? []) as { label: string }[]).map((o) => o.label);
-    pollVoteCount = voteRes.count ?? 0;
+    pollQuestions = parsePollQuestions(row.poll_questions);
+    pollSubmissionCount = await countPollSubmissions(row.id);
   }
 
   return (
     <div>
-      <Link
-        href="/portal/announcements"
-        style={{ color: "#9aa3b8", fontSize: "12.5px", textDecoration: "none", fontWeight: 700 }}
-      >
-        ← All announcements
-      </Link>
+      <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+        <Link
+          href="/portal/announcements"
+          style={{ color: "#9aa3b8", fontSize: "12.5px", textDecoration: "none", fontWeight: 700 }}
+        >
+          ← All announcements
+        </Link>
+        {row.kind === "poll" && (
+          <Link
+            href={`/portal/announcements/${row.id}/responses`}
+            style={{
+              marginLeft: "auto",
+              color: "#e7b84e",
+              fontSize: "12.5px",
+              textDecoration: "none",
+              fontWeight: 800,
+            }}
+          >
+            Responses ({pollSubmissionCount}) →
+          </Link>
+        )}
+      </div>
       <div style={{ marginTop: "16px" }}>
         <AnnouncementForm
           initial={row}
           canApprove={canApprove}
           events={events}
           allowedCategories={pu.role === "pastoral" ? undefined : pu.ministries}
-          pollOptions={pollOptions}
-          pollVoteCount={pollVoteCount}
+          pollQuestions={pollQuestions}
+          pollSubmissionCount={pollSubmissionCount}
         />
       </div>
     </div>

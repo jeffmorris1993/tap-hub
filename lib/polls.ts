@@ -2,24 +2,30 @@ import "server-only";
 import { createHash } from "crypto";
 import { supabaseAdmin } from "./supabase/server";
 import { normalizeEmails } from "./event-notify";
+import { parseFieldList, parseStoredResponses, type SignupField, type StoredResponse } from "./event-signup-forms";
+import { aggregateResponses } from "./poll-aggregate";
 import { sendPollResults } from "./email/poll-results";
 
 /**
- * Anonymous poll voting.
+ * Multi-question poll responses, anonymous by default.
  *
- * One vote per device: the first vote sets a random httpOnly cookie token and
- * we store sha256(token) as poll_votes.voter_key — the unique
+ * One response per device: the first submit sets a random httpOnly cookie
+ * token and we store sha256(token) as poll_submissions.voter_key — the unique
  * (announcement_id, voter_key) constraint is the dedup, enforced at insert
  * time so there's no read-before-write race. IPs are hashed and used ONLY to
  * rate-limit bursts, never to dedup — the whole church shares one Wi-Fi IP.
+ *
+ * Questions live in announcements.poll_questions (flat SignupField[]), answers
+ * in poll_submissions.responses (StoredResponse[] snapshot), name/contact only
+ * when the poll's poll_collect_identity toggle is on.
  */
 
 export const POLL_VOTER_COOKIE = "nt_poll_voter";
 /** A device's voter cookie lives a year — long enough to cover any poll. */
 export const POLL_VOTER_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-/** Burst guard per (poll, IP): more votes than this inside the window is a
- *  script, not a Sunday crowd on shared Wi-Fi arriving over hours. */
+/** Burst guard per (poll, IP): more submissions than this inside the window is
+ *  a script, not a Sunday crowd on shared Wi-Fi arriving over hours. */
 export const POLL_IP_RATE_LIMIT = 15;
 export const POLL_IP_RATE_WINDOW_MS = 10 * 60 * 1000;
 
@@ -59,42 +65,43 @@ export function pollIsClosed(row: PollRow): boolean {
   );
 }
 
-export type PollTallyOption = { id: string; label: string; count: number };
-export type PollTally = { options: PollTallyOption[]; total: number };
-
-/** Counts per option, options in form order. Vote volume is church-sized, so
- *  one select + a JS group-by beats a DB aggregate round-trip. */
-export async function tallyPoll(announcementId: string): Promise<PollTally> {
-  const sb = supabaseAdmin();
-  const [optRes, voteRes] = await Promise.all([
-    sb
-      .from("poll_options")
-      .select("id, label, position")
-      .eq("announcement_id", announcementId)
-      .order("position", { ascending: true }),
-    sb.from("poll_votes").select("option_id").eq("announcement_id", announcementId),
-  ]);
-  if (optRes.error) throw optRes.error;
-  if (voteRes.error) throw voteRes.error;
-
-  const counts = new Map<string, number>();
-  for (const v of (voteRes.data ?? []) as { option_id: string }[]) {
-    counts.set(v.option_id, (counts.get(v.option_id) ?? 0) + 1);
-  }
-  const options = ((optRes.data ?? []) as { id: string; label: string }[]).map((o) => ({
-    id: o.id,
-    label: o.label,
-    count: counts.get(o.id) ?? 0,
-  }));
-  return { options, total: options.reduce((n, o) => n + o.count, 0) };
+/** Defensive parse of announcements.poll_questions. */
+export function parsePollQuestions(raw: unknown): SignupField[] {
+  return parseFieldList(raw);
 }
 
-/** "Family Feud" for a clear winner, null for zero votes or a tie. */
-export function tallyWinner(tally: PollTally): PollTallyOption | null {
-  if (tally.total === 0) return null;
-  const sorted = [...tally.options].sort((a, b) => b.count - a.count);
-  if (sorted.length > 1 && sorted[0].count === sorted[1].count) return null;
-  return sorted[0];
+export type PollSubmission = {
+  id: string;
+  name: string | null;
+  contact: string | null;
+  responses: StoredResponse[];
+  created_at: string;
+};
+
+/** All of a poll's submissions, newest first, responses parsed defensively. */
+export async function loadPollSubmissions(announcementId: string): Promise<PollSubmission[]> {
+  const { data, error } = await supabaseAdmin()
+    .from("poll_submissions")
+    .select("id, name, contact, responses, created_at")
+    .eq("announcement_id", announcementId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: row.id as string,
+    name: (row.name as string | null) ?? null,
+    contact: (row.contact as string | null) ?? null,
+    responses: parseStoredResponses(row.responses),
+    created_at: row.created_at as string,
+  }));
+}
+
+export async function countPollSubmissions(announcementId: string): Promise<number> {
+  const { count, error } = await supabaseAdmin()
+    .from("poll_submissions")
+    .select("id", { count: "exact", head: true })
+    .eq("announcement_id", announcementId);
+  if (error) throw error;
+  return count ?? 0;
 }
 
 /**
@@ -113,7 +120,9 @@ export async function maybeSendPollResults(announcementId: string): Promise<bool
     .eq("approval_status", "approved")
     .is("poll_results_sent_at", null)
     .lte("poll_closes_at", nowIso)
-    .select("id, category, title, date_label, poll_closes_at, poll_notify_emails, submitted_by");
+    .select(
+      "id, category, title, date_label, poll_closes_at, poll_notify_emails, poll_questions, submitted_by",
+    );
   if (error) {
     console.error("[polls] results claim failed", announcementId, error);
     return false;
@@ -126,6 +135,7 @@ export async function maybeSendPollResults(announcementId: string): Promise<bool
         date_label: string | null;
         poll_closes_at: string | null;
         poll_notify_emails: string[] | null;
+        poll_questions: unknown;
         submitted_by: string | null;
       }
     | undefined;
@@ -136,10 +146,13 @@ export async function maybeSendPollResults(announcementId: string): Promise<bool
     console.warn("[polls] poll closed with no notifiable recipients", announcementId);
     return true;
   }
-  const tally = await tallyPoll(announcementId);
+  const questions = parsePollQuestions(row.poll_questions);
+  const submissions = await loadPollSubmissions(announcementId);
+  const aggregates = aggregateResponses(questions, submissions.map((s) => s.responses));
   await sendPollResults(
     { id: row.id, category: row.category, title: row.title, closedAtIso: row.poll_closes_at },
-    tally,
+    aggregates,
+    submissions.length,
     recipients,
   );
   return true;

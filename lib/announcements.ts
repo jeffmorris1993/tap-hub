@@ -246,8 +246,10 @@ export type HeroAnnouncement = {
   isPoll: boolean;
   pollClosesAt: string | null;
   pollClosed: boolean;
-  /** Winning option label for a closed poll with a clear winner. */
-  winnerLabel: string | null;
+  /** How many responses the poll has (null for non-polls). */
+  responseCount: number | null;
+  /** The poll's "Show results to voters" toggle. */
+  showResults: boolean;
 };
 
 /**
@@ -260,7 +262,7 @@ export async function getHeroAnnouncement(): Promise<HeroAnnouncement | null> {
   const nowIso = new Date().toISOString();
   const { data, error } = await sb
     .from("announcements")
-    .select("id, category, title, body, date_label, expires_at, created_at, kind, poll_closes_at")
+    .select("id, category, title, body, date_label, expires_at, created_at, kind, poll_closes_at, poll_show_results")
     .eq("published", true)
     .eq("approval_status", "approved")
     .eq("hero", true)
@@ -274,8 +276,12 @@ export async function getHeroAnnouncement(): Promise<HeroAnnouncement | null> {
     return null;
   }
 
+  type HeroRow = Pick<
+    ManualRow,
+    "id" | "category" | "title" | "body" | "date_label" | "expires_at" | "created_at" | "kind" | "poll_closes_at"
+  > & { poll_show_results?: boolean };
   const freshCutoffMs = Date.now() - ANNOUNCEMENT_FRESH_MS;
-  const row = ((data ?? []) as ManualRow[]).find(
+  const row = ((data ?? []) as HeroRow[]).find(
     (r) => r.expires_at !== null || Date.parse(r.created_at) > freshCutoffMs,
   );
   if (!row) return null;
@@ -283,13 +289,13 @@ export async function getHeroAnnouncement(): Promise<HeroAnnouncement | null> {
   const isPoll = row.kind === "poll";
   const pollClosed = isPoll && !!row.poll_closes_at && Date.parse(row.poll_closes_at) <= Date.now();
 
-  let winnerLabel: string | null = null;
-  if (pollClosed) {
+  let responseCount: number | null = null;
+  if (isPoll) {
     try {
-      const { tallyPoll, tallyWinner } = await import("./polls");
-      winnerLabel = tallyWinner(await tallyPoll(row.id))?.label ?? null;
+      const { countPollSubmissions } = await import("./polls");
+      responseCount = await countPollSubmissions(row.id);
     } catch (err) {
-      console.warn("[announcements] hero winner tally failed", err);
+      console.warn("[announcements] hero response count failed", err);
     }
   }
 
@@ -302,6 +308,7 @@ export async function getHeroAnnouncement(): Promise<HeroAnnouncement | null> {
     isPoll,
     pollClosesAt: row.poll_closes_at,
     pollClosed,
-    winnerLabel,
+    responseCount,
+    showResults: isPoll ? row.poll_show_results !== false : true,
   };
 }

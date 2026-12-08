@@ -30,9 +30,9 @@ export function HeroAnnouncementCard({ hero }: { hero: HeroAnnouncement }) {
   const accent = ANNOUNCEMENT_COLORS[hero.category];
   const cta = hero.isPoll
     ? hero.pollClosed
-      ? hero.winnerLabel
-        ? `Results are in: ${hero.winnerLabel} →`
-        : "See the results →"
+      ? hero.showResults
+        ? `Results are in · ${hero.responseCount ?? 0} ${hero.responseCount === 1 ? "response" : "responses"} →`
+        : "Poll closed →"
       : "Vote now →"
     : "Read more →";
 

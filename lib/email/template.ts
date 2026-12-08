@@ -26,7 +26,7 @@ function fieldsHtml(fields: Field[]): string {
       <tr>
         <td style="padding:10px 0 4px;">
           <div style="font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#9aa3b8;">${escapeHtml(f.label)}</div>
-          <div style="margin-top:4px;font-size:14.5px;font-weight:600;color:#f4f1ea;line-height:1.45;">${escapeHtml(f.value)}</div>
+          <div style="margin-top:4px;font-size:14.5px;font-weight:600;color:#f4f1ea;line-height:1.45;white-space:pre-wrap;">${escapeHtml(f.value)}</div>
         </td>
       </tr>`,
     )

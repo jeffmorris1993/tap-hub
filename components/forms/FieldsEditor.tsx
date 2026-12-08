@@ -1,13 +1,16 @@
 "use client";
 
 import {
+  DEFAULT_SCALE,
   FIELD_TYPES,
   MAX_QUESTIONS,
+  SCALE_MAX_LIMIT,
   isChoiceType,
   newFieldId,
+  scaleSpec,
   type SignupField,
   type SignupFieldType,
-} from "../../../../lib/event-signup-forms";
+} from "../../lib/event-signup-forms";
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
@@ -43,15 +46,18 @@ const smallBtnStyle: React.CSSProperties = {
 };
 
 /**
- * Flat question builder for standalone forms — same editing UX as the event
- * SignupQuestionsEditor, without the attendee/volunteer role split.
+ * The one flat question builder, shared by standalone forms, event signup
+ * questions (one per role), and announcement polls. `disabled` freezes the
+ * whole list — used when a poll already has responses.
  */
 export function FieldsEditor({
   fields,
   onChange,
+  disabled = false,
 }: {
   fields: SignupField[];
   onChange: (fields: SignupField[]) => void;
+  disabled?: boolean;
 }) {
   function update(index: number, patch: Partial<SignupField>) {
     onChange(fields.map((f, i) => (i === index ? { ...f, ...patch } : f)));
@@ -86,6 +92,7 @@ export function FieldsEditor({
               border: "1px solid rgba(244,241,234,.1)",
               borderRadius: "11px",
               padding: "12px",
+              opacity: disabled ? 0.65 : 1,
             }}
           >
             <div style={{ display: "flex", gap: "10px", alignItems: "flex-end", flexWrap: "wrap" }}>
@@ -95,6 +102,7 @@ export function FieldsEditor({
                   value={field.label}
                   onChange={(e) => update(index, { label: e.target.value })}
                   placeholder='e.g. "T-shirt size"'
+                  disabled={disabled}
                   style={inputStyle}
                 />
               </div>
@@ -107,8 +115,10 @@ export function FieldsEditor({
                     update(index, {
                       type,
                       options: isChoiceType(type) ? (field.options ?? []) : undefined,
+                      scale: type === "scale" ? (field.scale ?? { ...DEFAULT_SCALE }) : undefined,
                     });
                   }}
+                  disabled={disabled}
                   style={{ ...inputStyle, WebkitAppearance: "none", appearance: "none" }}
                 >
                   {FIELD_TYPES.map((t) => (
@@ -127,8 +137,76 @@ export function FieldsEditor({
                   onChange={(e) => update(index, { options: e.target.value.split("\n") })}
                   rows={3}
                   placeholder={"S\nM\nL\nXL"}
+                  disabled={disabled}
                   style={{ ...inputStyle, resize: "vertical" }}
                 />
+              </div>
+            )}
+            {field.type === "scale" && (
+              <div style={{ display: "flex", gap: "10px", marginTop: "10px", flexWrap: "wrap" }}>
+                <div style={{ flex: "0 0 86px" }}>
+                  <label style={labelStyle}>From</label>
+                  <select
+                    value={scaleSpec(field).min}
+                    onChange={(e) =>
+                      update(index, {
+                        scale: { ...scaleSpec(field), min: e.target.value === "0" ? 0 : 1 },
+                      })
+                    }
+                    disabled={disabled}
+                    style={{ ...inputStyle, WebkitAppearance: "none", appearance: "none" }}
+                  >
+                    <option value={0}>0</option>
+                    <option value={1}>1</option>
+                  </select>
+                </div>
+                <div style={{ flex: "0 0 86px" }}>
+                  <label style={labelStyle}>To</label>
+                  <select
+                    value={scaleSpec(field).max}
+                    onChange={(e) =>
+                      update(index, {
+                        scale: { ...scaleSpec(field), max: Number(e.target.value) },
+                      })
+                    }
+                    disabled={disabled}
+                    style={{ ...inputStyle, WebkitAppearance: "none", appearance: "none" }}
+                  >
+                    {Array.from({ length: SCALE_MAX_LIMIT - 1 }, (_, i) => i + 2).map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ flex: "1 1 130px", minWidth: 0 }}>
+                  <label style={labelStyle}>Low label (optional)</label>
+                  <input
+                    value={scaleSpec(field).minLabel ?? ""}
+                    onChange={(e) =>
+                      update(index, {
+                        scale: { ...scaleSpec(field), minLabel: e.target.value || undefined },
+                      })
+                    }
+                    placeholder='e.g. "Not likely"'
+                    disabled={disabled}
+                    style={inputStyle}
+                  />
+                </div>
+                <div style={{ flex: "1 1 130px", minWidth: 0 }}>
+                  <label style={labelStyle}>High label (optional)</label>
+                  <input
+                    value={scaleSpec(field).maxLabel ?? ""}
+                    onChange={(e) =>
+                      update(index, {
+                        scale: { ...scaleSpec(field), maxLabel: e.target.value || undefined },
+                      })
+                    }
+                    placeholder='e.g. "Very likely"'
+                    disabled={disabled}
+                    style={inputStyle}
+                  />
+                </div>
               </div>
             )}
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "10px" }}>
@@ -146,28 +224,33 @@ export function FieldsEditor({
                   type="checkbox"
                   checked={field.required}
                   onChange={(e) => update(index, { required: e.target.checked })}
+                  disabled={disabled}
                   style={{ width: "15px", height: "15px", accentColor: "#e7b84e" }}
                 />
                 Required
               </label>
-              <button type="button" onClick={() => move(index, -1)} disabled={index === 0} style={{ ...smallBtnStyle, opacity: index === 0 ? 0.4 : 1 }} aria-label="Move up">
-                ↑
-              </button>
-              <button type="button" onClick={() => move(index, 1)} disabled={index === fields.length - 1} style={{ ...smallBtnStyle, opacity: index === fields.length - 1 ? 0.4 : 1 }} aria-label="Move down">
-                ↓
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange(fields.filter((_, i) => i !== index))}
-                style={{ ...smallBtnStyle, color: "#ff8a8a", borderColor: "rgba(255,138,138,.3)" }}
-              >
-                Delete
-              </button>
+              {!disabled && (
+                <>
+                  <button type="button" onClick={() => move(index, -1)} disabled={index === 0} style={{ ...smallBtnStyle, opacity: index === 0 ? 0.4 : 1 }} aria-label="Move up">
+                    ↑
+                  </button>
+                  <button type="button" onClick={() => move(index, 1)} disabled={index === fields.length - 1} style={{ ...smallBtnStyle, opacity: index === fields.length - 1 ? 0.4 : 1 }} aria-label="Move down">
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange(fields.filter((_, i) => i !== index))}
+                    style={{ ...smallBtnStyle, color: "#ff8a8a", borderColor: "rgba(255,138,138,.3)" }}
+                  >
+                    Delete
+                  </button>
+                </>
+              )}
             </div>
           </div>
         ))}
       </div>
-      {fields.length < MAX_QUESTIONS && (
+      {!disabled && fields.length < MAX_QUESTIONS && (
         <button type="button" onClick={add} style={{ ...smallBtnStyle, marginTop: "10px", color: "#e7b84e", borderColor: "rgba(231,184,78,.35)" }}>
           + Add question
         </button>

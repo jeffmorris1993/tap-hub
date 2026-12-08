@@ -1,5 +1,6 @@
 import "server-only";
 import { Resend } from "resend";
+import type { QuestionAggregate } from "../poll-aggregate";
 import { renderBrandedEmail, siteUrl, type Field } from "./template";
 
 const DEFAULT_FROM = "NT Gateway Announcements <events@nehtemple.org>";
@@ -9,13 +10,6 @@ export type PollResultsSnapshot = {
   category: string;
   title: string;
   closedAtIso: string | null;
-};
-
-// Structural copy of lib/polls' tally shape — typed here rather than imported
-// so lib/polls can import this module without a cycle.
-export type PollResultsTally = {
-  options: { id: string; label: string; count: number }[];
-  total: number;
 };
 
 async function send(opts: { from: string; to: string | string[]; subject: string; html: string; text: string }) {
@@ -33,46 +27,62 @@ async function send(opts: { from: string; to: string | string[]; subject: string
   }
 }
 
-function pct(count: number, total: number): string {
-  return total === 0 ? "0%" : `${Math.round((count / total) * 100)}%`;
+function pct(count: number, answered: number): string {
+  return answered === 0 ? "0%" : `${Math.round((count / answered) * 100)}%`;
+}
+
+/** One question's tallies as readable lines (ranked for choices, in scale
+ *  order for scales). Text questions summarize to a count — the content lives
+ *  in the portal, not in email. */
+function questionLines(agg: QuestionAggregate): string {
+  if (agg.texts) {
+    return agg.answered === 0
+      ? "No written answers."
+      : `${agg.answered} written ${agg.answered === 1 ? "answer" : "answers"} — view them in the portal.`;
+  }
+  const options = agg.options ?? [];
+  const ordered =
+    agg.type === "scale" ? options : [...options].sort((a, b) => b.count - a.count);
+  const lines = ordered.map(
+    (o) => `${o.label} — ${o.count} (${pct(o.count, agg.answered)})`,
+  );
+  if (agg.type === "scale" && agg.average != null) {
+    lines.push(`Average: ${agg.average}`);
+  }
+  return lines.join("\n");
 }
 
 /** Results email to the poll creator + watchers, sent once when the voting
  *  window closes (daily cron, or lazily by the first viewer after close). */
 export async function sendPollResults(
   poll: PollResultsSnapshot,
-  tally: PollResultsTally,
+  aggregates: QuestionAggregate[],
+  total: number,
   recipients: string[],
 ): Promise<void> {
   if (recipients.length === 0) return;
   const from = process.env.EVENT_APPROVAL_FROM || DEFAULT_FROM;
+  const responsesHref = `${siteUrl()}/portal/announcements/${poll.id}/responses`;
   const publicHref = `${siteUrl()}/announcements/${poll.id}`;
 
-  const ranked = [...tally.options].sort((a, b) => b.count - a.count);
-  const tie = tally.total > 0 && ranked.length > 1 && ranked[0].count === ranked[1].count;
-  const winner = tally.total > 0 && !tie ? ranked[0] : null;
-
   const noticeText =
-    tally.total === 0
-      ? "No votes were cast. Consider reposting the poll with a longer window or more promotion."
-      : tie
-        ? `It's a tie at the top with ${ranked[0].count} votes each.`
-        : `Winner: ${winner!.label} — ${winner!.count} of ${tally.total} votes (${pct(winner!.count, tally.total)}).`;
+    total === 0
+      ? "No responses came in. Consider reposting the poll with a longer window or more promotion."
+      : `${total} ${total === 1 ? "response" : "responses"}.`;
 
-  const fields: Field[] = ranked.map((o, i) => ({
-    label: `#${i + 1}`,
-    value: `${o.label} — ${o.count} ${o.count === 1 ? "vote" : "votes"} (${pct(o.count, tally.total)})`,
+  const fields: Field[] = aggregates.map((agg) => ({
+    label: agg.label,
+    value: questionLines(agg),
   }));
-  fields.push({ label: "Total votes", value: String(tally.total) });
 
   const html = renderBrandedEmail({
     eyebrow: "Nehemiah's Temple · Poll Results",
     headline: `Poll closed — ${poll.title}`,
-    intro: "The voting window has ended. Here's how the congregation voted.",
+    intro: "The voting window has ended. Here's how the congregation responded.",
     notice: { variant: "highlight", text: noticeText },
     fields,
-    cta: { label: "View the announcement", href: publicHref },
-    footnote: "You're receiving this because you created this poll or were added as a results watcher.",
+    cta: { label: "View all responses", href: responsesHref },
+    footnote: `You're receiving this because you created this poll or were added as a results watcher. Public announcement: ${publicHref}`,
   });
 
   const text = [
@@ -80,10 +90,9 @@ export async function sendPollResults(
     "",
     noticeText,
     "",
-    ...ranked.map((o, i) => `${i + 1}. ${o.label} — ${o.count} (${pct(o.count, tally.total)})`),
-    `Total votes: ${tally.total}`,
-    "",
-    `View the announcement: ${publicHref}`,
+    ...aggregates.flatMap((agg) => [agg.label, ...questionLines(agg).split("\n").map((l) => `  ${l}`), ""]),
+    `View all responses: ${responsesHref}`,
+    `Public announcement: ${publicHref}`,
   ].join("\n");
 
   await send({

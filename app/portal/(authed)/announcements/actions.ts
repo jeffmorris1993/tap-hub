@@ -19,7 +19,9 @@ import {
 } from "../../../../lib/chat-notifications";
 import { localToUtcIso } from "../../../../lib/tz";
 import { parseNotifyEmails } from "../../../../lib/event-notify";
-import { maybeSendPollResults } from "../../../../lib/polls";
+import { countPollSubmissions, maybeSendPollResults, parsePollQuestions } from "../../../../lib/polls";
+import { validatePollQuestionConfig } from "../../../../lib/announcement-polls";
+import type { SignupField } from "../../../../lib/event-signup-forms";
 
 const SNAPSHOT_FIELDS = "id, category, title, body, date_label";
 
@@ -52,8 +54,12 @@ export type AnnouncementInput = {
   hero?: boolean;
   /** Voting close time as a datetime-local string (Detroit wall clock). */
   poll_closes_at_local?: string | null;
-  /** Option labels in display order. */
-  poll_options?: string[];
+  /** Raw question list from the builder (SignupField[]); re-validated here. */
+  poll_questions?: unknown;
+  /** "Ask for name & contact" toggle. */
+  poll_collect_identity?: boolean;
+  /** "Show results to voters" toggle. */
+  poll_show_results?: boolean;
   /** Free-text watchers box; validated with parseNotifyEmails. */
   poll_notify_emails_raw?: string | null;
 };
@@ -78,32 +84,17 @@ type ExistingRow = {
   kind: "standard" | "poll";
   hero: boolean;
   poll_closes_at: string | null;
+  poll_questions: unknown;
+  poll_collect_identity: boolean;
 };
 
 async function loadExisting(id: string): Promise<ExistingRow | null> {
   const { data } = await supabaseAdmin()
     .from("announcements")
-    .select("category, approval_status, kind, hero, poll_closes_at")
+    .select("category, approval_status, kind, hero, poll_closes_at, poll_questions, poll_collect_identity")
     .eq("id", id)
     .limit(1);
   return (data?.[0] as ExistingRow | undefined) ?? null;
-}
-
-async function pollVoteCount(id: string): Promise<number> {
-  const { count } = await supabaseAdmin()
-    .from("poll_votes")
-    .select("id", { count: "exact", head: true })
-    .eq("announcement_id", id);
-  return count ?? 0;
-}
-
-async function listOptionLabels(id: string): Promise<string[]> {
-  const { data } = await supabaseAdmin()
-    .from("poll_options")
-    .select("label, position")
-    .eq("announcement_id", id)
-    .order("position", { ascending: true });
-  return ((data ?? []) as { label: string }[]).map((o) => o.label);
 }
 
 function bustCaches() {
@@ -154,24 +145,26 @@ export async function saveAnnouncement(input: AnnouncementInput): Promise<Announ
   // preserve whatever a pastor already set rather than silently clearing it.
   const hero = pu.role === "pastoral" ? !!input.hero : (existing?.hero ?? false);
 
-  const votes = input.id && existing?.kind === "poll" ? await pollVoteCount(input.id) : 0;
-  if (existing?.kind === "poll" && kind === "standard" && votes > 0) {
-    return { ok: false, error: "This poll already has votes, so it can't be turned back into a standard announcement." };
+  const submissions =
+    input.id && existing?.kind === "poll" ? await countPollSubmissions(input.id) : 0;
+  if (existing?.kind === "poll" && kind === "standard" && submissions > 0) {
+    return { ok: false, error: "This poll already has responses, so it can't be turned back into a standard announcement." };
   }
 
   let pollClosesAt: string | null = null;
   let pollNotifyEmails: string[] | null = null;
-  let pollLabels: string[] = [];
+  let pollQuestions: SignupField[] = [];
+  let pollCollectIdentity = false;
+  let pollShowResults = true;
   let expiresAt = input.expires_at;
 
   if (kind === "poll") {
-    pollLabels = (input.poll_options ?? []).map((l) => l.trim()).filter(Boolean);
-    if (pollLabels.length < 2) return { ok: false, error: "A poll needs at least 2 options." };
-    if (pollLabels.length > 8) return { ok: false, error: "A poll can have at most 8 options." };
-    const seen = new Set(pollLabels.map((l) => l.toLowerCase()));
-    if (seen.size !== pollLabels.length) {
-      return { ok: false, error: "Poll options must be unique." };
-    }
+    const configProblem = validatePollQuestionConfig(input.poll_questions);
+    if (configProblem) return { ok: false, error: configProblem };
+    pollQuestions = parsePollQuestions(input.poll_questions);
+    if (pollQuestions.length === 0) return { ok: false, error: "Add at least one question." };
+    pollCollectIdentity = input.poll_collect_identity === true;
+    pollShowResults = input.poll_show_results !== false;
 
     pollClosesAt = input.poll_closes_at_local ? localToUtcIso(input.poll_closes_at_local) : null;
     if (!pollClosesAt) return { ok: false, error: "Set when voting closes." };
@@ -187,16 +180,23 @@ export async function saveAnnouncement(input: AnnouncementInput): Promise<Announ
     }
     pollNotifyEmails = emails.length > 0 ? emails : null;
 
-    // Options are locked the moment the first vote lands — a changed option
-    // list would orphan or misattribute votes.
-    if (votes > 0) {
-      const current = await listOptionLabels(input.id as string);
+    // Questions and the identity toggle are locked the moment the first
+    // response lands — changed questions would orphan or misattribute
+    // answers, and flipping identity would mix anonymous and named rows.
+    if (submissions > 0 && existing) {
       const same =
-        current.length === pollLabels.length && current.every((l, i) => l === pollLabels[i]);
+        JSON.stringify(parsePollQuestions(existing.poll_questions)) ===
+        JSON.stringify(pollQuestions);
       if (!same) {
         return {
           ok: false,
-          error: `Poll options are locked — ${votes} ${votes === 1 ? "vote has" : "votes have"} already been cast. You can still edit the title, body, and close time.`,
+          error: `Poll questions are locked — ${submissions} ${submissions === 1 ? "response has" : "responses have"} already come in. You can still edit the title, body, close time, results visibility, and watchers.`,
+        };
+      }
+      if (pollCollectIdentity !== existing.poll_collect_identity) {
+        return {
+          ok: false,
+          error: "The name & contact setting is locked once responses have come in.",
         };
       }
     }
@@ -221,6 +221,9 @@ export async function saveAnnouncement(input: AnnouncementInput): Promise<Announ
     hero,
     poll_closes_at: pollClosesAt,
     poll_notify_emails: pollNotifyEmails,
+    poll_questions: pollQuestions,
+    poll_collect_identity: pollCollectIdentity,
+    poll_show_results: pollShowResults,
   };
 
   const sb = supabaseAdmin();
@@ -244,19 +247,6 @@ export async function saveAnnouncement(input: AnnouncementInput): Promise<Announ
       .single();
     if (error) return { ok: false, error: error.message };
     rowId = (data as { id: string }).id;
-  }
-
-  // Rewrite the option rows while that's still safe (no votes reference
-  // them). With votes present the list was validated unchanged above.
-  if (votes === 0) {
-    const { error: delErr } = await sb.from("poll_options").delete().eq("announcement_id", rowId);
-    if (delErr) return { ok: false, error: delErr.message };
-    if (kind === "poll") {
-      const { error: insErr } = await sb.from("poll_options").insert(
-        pollLabels.map((label, position) => ({ announcement_id: rowId, label, position })),
-      );
-      if (insErr) return { ok: false, error: insErr.message };
-    }
   }
 
   bustCaches();

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { PhoneShell } from "../../../components/PhoneShell";
 import { BackBar } from "../../../components/BackBar";
+import { QuestionField } from "../../../components/forms/QuestionField";
 import {
   validateAnswers,
   type FieldErrors,
@@ -19,139 +20,6 @@ export type PublicForm = {
   open: boolean;
   fields: SignupField[];
 };
-
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  padding: "14px 15px",
-  border: "1.5px solid rgba(244,241,234,.14)",
-  borderRadius: "11px",
-  fontSize: "15px",
-  color: "#f4f1ea",
-  background: "#0b101c",
-  outline: "none",
-};
-
-const fieldLabelStyle: React.CSSProperties = {
-  display: "block",
-  fontSize: "11.5px",
-  fontWeight: 800,
-  letterSpacing: "0.07em",
-  textTransform: "uppercase",
-  color: "#cdd3e0",
-  marginBottom: "9px",
-};
-
-const fieldErrorStyle: React.CSSProperties = {
-  color: "#ff8a8a",
-  fontSize: "13px",
-  fontWeight: 700,
-  margin: "-6px 0 12px",
-};
-
-const choiceRowStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: "11px",
-  padding: "12px 14px",
-  border: "1.5px solid rgba(244,241,234,.14)",
-  borderRadius: "11px",
-  background: "#0b101c",
-  color: "#f4f1ea",
-  fontSize: "14px",
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-/** One question, rendered by type. Errors show inline below. */
-function QuestionField({
-  field,
-  value,
-  error,
-  onChange,
-}: {
-  field: SignupField;
-  value: string | string[] | undefined;
-  error: string | undefined;
-  onChange: (value: string | string[]) => void;
-}) {
-  const label = (
-    <div style={fieldLabelStyle}>
-      {field.label}
-      {field.required && <span style={{ color: "#e7b84e", marginLeft: "4px" }}>*</span>}
-    </div>
-  );
-  const errorLine = error ? <div style={fieldErrorStyle}>{error}</div> : null;
-
-  if (field.type === "textarea") {
-    return (
-      <div>
-        {label}
-        <textarea
-          value={typeof value === "string" ? value : ""}
-          onChange={(e) => onChange(e.target.value)}
-          rows={3}
-          style={{ ...inputStyle, marginBottom: "12px", resize: "vertical", minHeight: "78px" }}
-        />
-        {errorLine}
-      </div>
-    );
-  }
-  if (field.type === "select" || field.type === "checkboxes") {
-    const multi = field.type === "checkboxes";
-    const selected = multi
-      ? new Set(Array.isArray(value) ? value : [])
-      : new Set(typeof value === "string" && value ? [value] : []);
-    return (
-      <div>
-        {label}
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "12px" }}>
-          {(field.options ?? []).map((option) => {
-            const on = selected.has(option);
-            return (
-              <label
-                key={option}
-                style={{
-                  ...choiceRowStyle,
-                  borderColor: on ? "#e7b84e" : "rgba(244,241,234,.14)",
-                }}
-              >
-                <input
-                  type={multi ? "checkbox" : "radio"}
-                  name={field.id}
-                  checked={on}
-                  onChange={() => {
-                    if (multi) {
-                      const next = new Set(selected);
-                      if (next.has(option)) next.delete(option);
-                      else next.add(option);
-                      onChange([...next]);
-                    } else {
-                      onChange(option);
-                    }
-                  }}
-                  style={{ accentColor: "#e7b84e", width: "16px", height: "16px", flexShrink: 0 }}
-                />
-                {option}
-              </label>
-            );
-          })}
-        </div>
-        {errorLine}
-      </div>
-    );
-  }
-  return (
-    <div>
-      {label}
-      <input
-        value={typeof value === "string" ? value : ""}
-        onChange={(e) => onChange(e.target.value)}
-        style={{ ...inputStyle, marginBottom: "12px" }}
-      />
-      {errorLine}
-    </div>
-  );
-}
 
 export function FormView({ form }: { form: PublicForm }) {
   const [answers, setAnswers] = useState<SignupAnswers>({});

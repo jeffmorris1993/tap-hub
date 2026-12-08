@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { SignupField } from "../../../../lib/event-signup-forms";
 import { validateFormFieldConfig } from "../../../../lib/standalone-forms";
 import { useToast } from "../Toaster";
-import { FieldsEditor } from "./FieldsEditor";
+import { FieldsEditor } from "../../../../components/forms/FieldsEditor";
 import { createForm } from "./actions";
 
 const inputStyle: React.CSSProperties = {

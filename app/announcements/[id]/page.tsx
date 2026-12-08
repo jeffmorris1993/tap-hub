@@ -5,7 +5,7 @@ import { BackBar } from "../../../components/BackBar";
 import { supabaseAdmin } from "../../../lib/supabase/server";
 import { ANNOUNCEMENT_COLORS, type AnnouncementCategory } from "../../../lib/announcement-types";
 import { ANNOUNCEMENT_FRESH_MS } from "../../../lib/announcements";
-import { PollCard } from "../../../components/PollCard";
+import { PollForm } from "../../../components/PollForm";
 
 export const revalidate = 60;
 
@@ -182,7 +182,7 @@ export default async function AnnouncementDetail({
             {a.body}
           </p>
 
-          {a.kind === "poll" && <PollCard announcementId={a.id} />}
+          {a.kind === "poll" && <PollForm announcementId={a.id} />}
 
           {a.link_url && (
             <Link

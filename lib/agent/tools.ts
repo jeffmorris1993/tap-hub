@@ -57,13 +57,24 @@ const isoDate = z
 const signupQuestionInput = z.object({
   label: z.string().min(1).describe('The question wording, e.g. "How would you like to help?"'),
   type: z
-    .enum(["text", "textarea", "select", "checkboxes"])
-    .describe("text = short answer, textarea = paragraph, select = choose one, checkboxes = choose many"),
+    .enum(["text", "textarea", "select", "checkboxes", "scale"])
+    .describe(
+      "text = short answer, textarea = paragraph, select = choose one, checkboxes = choose many, scale = linear scale (numbered 1–5 by default)",
+    ),
   required: z.boolean().default(false),
   options: z
     .array(z.string())
     .optional()
     .describe("The choices, for select/checkboxes only. At least one required for those types."),
+  scale: z
+    .object({
+      min: z.number().int().min(0).max(1),
+      max: z.number().int().min(2).max(10),
+      minLabel: z.string().optional(),
+      maxLabel: z.string().optional(),
+    })
+    .optional()
+    .describe('Scale bounds, for scale only. Defaults to 1–5, e.g. {"min":1,"max":5,"minLabel":"Not likely","maxLabel":"Very likely"}'),
 });
 
 type SignupQuestionInput = z.infer<typeof signupQuestionInput>;
@@ -87,6 +98,7 @@ function buildSignupQuestions(
         type: q.type,
         required: q.required ?? false,
         ...(q.options ? { options: q.options } : {}),
+        ...(q.scale ? { scale: q.scale } : {}),
       };
     });
   const raw = { attendee: convert(attendee), volunteer: convert(volunteer) };

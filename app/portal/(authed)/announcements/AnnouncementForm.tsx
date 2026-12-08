@@ -16,6 +16,9 @@ import {
 } from "./actions";
 import { ANNOUNCEMENT_CATEGORIES, type AnnouncementCategory } from "../../../../lib/announcement-types";
 import type { EventPickerOption } from "../../../../lib/event-picker";
+import { newFieldId, type SignupField } from "../../../../lib/event-signup-forms";
+import { validatePollQuestionConfig } from "../../../../lib/announcement-polls";
+import { FieldsEditor } from "../../../../components/forms/FieldsEditor";
 import { useToast } from "../Toaster";
 import { ConfirmDialog } from "../ConfirmDialog";
 
@@ -39,6 +42,8 @@ type Initial = {
   poll_closes_at?: string | null;
   poll_notify_emails?: string[] | null;
   poll_results_sent_at?: string | null;
+  poll_collect_identity?: boolean;
+  poll_show_results?: boolean;
 };
 
 const inputStyle: React.CSSProperties = {
@@ -98,18 +103,18 @@ export function AnnouncementForm({
   canApprove,
   events,
   allowedCategories,
-  pollOptions,
-  pollVoteCount = 0,
+  pollQuestions,
+  pollSubmissionCount = 0,
 }: {
   initial?: Initial;
   canApprove: boolean;
   events: EventPickerOption[];
   /** Leads only see their own ministries here; omitted = all categories. */
   allowedCategories?: string[];
-  /** Existing poll option labels, in order. */
-  pollOptions?: string[];
-  /** Votes already cast — once > 0 the option list is locked. */
-  pollVoteCount?: number;
+  /** Existing poll questions (parsed SignupField[]). */
+  pollQuestions?: SignupField[];
+  /** Responses already in — once > 0 the questions are locked. */
+  pollSubmissionCount?: number;
 }) {
   const categoryOptions = (allowedCategories?.length
     ? ANNOUNCEMENT_CATEGORIES.filter((c) => allowedCategories.includes(c))
@@ -135,12 +140,16 @@ export function AnnouncementForm({
   );
   // Poll state
   const [isPoll, setIsPoll] = useState(initial?.kind === "poll");
-  const [options, setOptions] = useState<string[]>(
-    pollOptions && pollOptions.length > 0 ? pollOptions : ["", ""],
+  const [questions, setQuestions] = useState<SignupField[]>(
+    pollQuestions && pollQuestions.length > 0
+      ? pollQuestions
+      : [{ id: newFieldId("question", []), label: "", type: "select", required: true, options: [] }],
   );
+  const [collectIdentity, setCollectIdentity] = useState(initial?.poll_collect_identity ?? false);
+  const [showResults, setShowResults] = useState(initial?.poll_show_results ?? true);
   const [pollCloses, setPollCloses] = useState(toLocalInputValue(initial?.poll_closes_at ?? null));
   const [watchersRaw, setWatchersRaw] = useState((initial?.poll_notify_emails ?? []).join(", "));
-  const optionsLocked = pollVoteCount > 0;
+  const questionsLocked = pollSubmissionCount > 0;
   // Page-load time is stable for the life of the form; lazy init keeps the
   // impure clock read out of render.
   const [loadedAtMs] = useState(() => Date.now());
@@ -192,9 +201,22 @@ export function AnnouncementForm({
       kind: isPoll ? "poll" : "standard",
       hero: placement === "hero",
       poll_closes_at_local: isPoll ? pollCloses || null : null,
-      poll_options: isPoll ? options : [],
+      poll_questions: isPoll ? questions : [],
+      poll_collect_identity: isPoll ? collectIdentity : false,
+      poll_show_results: isPoll ? showResults : true,
       poll_notify_emails_raw: isPoll ? watchersRaw : null,
     };
+  }
+
+  /** Inline config check before the round-trip — the server re-validates. */
+  function pollPreflight(): boolean {
+    if (!isPoll) return true;
+    const problem = validatePollQuestionConfig(questions);
+    if (problem) {
+      toast(problem, "error");
+      return false;
+    }
+    return true;
   }
 
   function onSendResults() {
@@ -221,6 +243,7 @@ export function AnnouncementForm({
 
   function onSave(e: React.FormEvent) {
     e.preventDefault();
+    if (!pollPreflight()) return;
     startTransition(async () => {
       const r = await saveAnnouncement(buildPayload());
       if (!r.ok) {
@@ -237,6 +260,7 @@ export function AnnouncementForm({
   }
 
   function onSubmitForApproval() {
+    if (!pollPreflight()) return;
     startTransition(async () => {
       const id = await ensureSaved();
       if (!id) return;
@@ -567,79 +591,80 @@ export function AnnouncementForm({
           <input
             type="checkbox"
             checked={isPoll}
-            disabled={optionsLocked}
+            disabled={questionsLocked}
             onChange={(e) => setIsPoll(e.target.checked)}
             style={{ width: "18px", height: "18px", accentColor: "#e7b84e" }}
           />
           Make this a poll
           <span style={{ color: "#9aa3b8", fontWeight: 500, fontSize: "12.5px" }}>
-            — readers vote, you get the results
+            — ask the congregation questions, you get the results
           </span>
         </label>
 
         {isPoll && (
           <div style={{ marginTop: "14px", display: "grid", gap: "14px" }}>
             <div>
-              <label style={labelStyle}>Options (2–8)</label>
-              {optionsLocked && (
+              <label style={labelStyle}>Questions</label>
+              {questionsLocked && (
                 <p style={{ color: "#e7b84e", fontSize: "12px", fontWeight: 700, margin: "0 0 8px" }}>
-                  Options are locked — {pollVoteCount} {pollVoteCount === 1 ? "vote has" : "votes have"} already been cast.
+                  Questions are locked — {pollSubmissionCount}{" "}
+                  {pollSubmissionCount === 1 ? "response has" : "responses have"} already come in.
                 </p>
               )}
-              <div style={{ display: "grid", gap: "8px" }}>
-                {options.map((opt, i) => (
-                  <div key={i} style={{ display: "flex", gap: "8px" }}>
-                    <input
-                      value={opt}
-                      disabled={optionsLocked}
-                      onChange={(e) =>
-                        setOptions((prev) => prev.map((o, j) => (j === i ? e.target.value : o)))
-                      }
-                      style={{ ...inputStyle, flex: 1 }}
-                      placeholder={`Option ${i + 1} — e.g. "🎤 Family Feud"`}
-                    />
-                    {!optionsLocked && options.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() => setOptions((prev) => prev.filter((_, j) => j !== i))}
-                        aria-label={`Remove option ${i + 1}`}
-                        style={{
-                          background: "transparent",
-                          border: "1px solid rgba(244,241,234,.14)",
-                          borderRadius: "9px",
-                          color: "#9aa3b8",
-                          fontSize: "15px",
-                          width: "42px",
-                          cursor: "pointer",
-                        }}
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              {!optionsLocked && options.length < 8 && (
-                <button
-                  type="button"
-                  onClick={() => setOptions((prev) => [...prev, ""])}
-                  style={{
-                    marginTop: "9px",
-                    background: "transparent",
-                    border: "1px solid rgba(244,241,234,.18)",
-                    borderRadius: "9px",
-                    color: "#cdd3e0",
-                    fontSize: "12px",
-                    fontWeight: 800,
-                    letterSpacing: "0.04em",
-                    textTransform: "uppercase",
-                    padding: "8px 14px",
-                    cursor: "pointer",
-                  }}
-                >
-                  + Add option
-                </button>
-              )}
+              <FieldsEditor fields={questions} onChange={setQuestions} disabled={questionsLocked} />
+            </div>
+
+            <div style={{ display: "grid", gap: "10px" }}>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "10px",
+                  color: "#f4f1ea",
+                  fontSize: "13.5px",
+                  fontWeight: 700,
+                  cursor: questionsLocked ? "default" : "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={collectIdentity}
+                  disabled={questionsLocked}
+                  onChange={(e) => setCollectIdentity(e.target.checked)}
+                  style={{ width: "17px", height: "17px", accentColor: "#e7b84e", marginTop: "1px" }}
+                />
+                <span>
+                  Ask for name &amp; contact
+                  <span style={{ display: "block", color: "#9aa3b8", fontWeight: 500, fontSize: "12px", marginTop: "2px" }}>
+                    Voters fill in their name and email/phone, like event signups. Off = anonymous.
+                  </span>
+                </span>
+              </label>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "10px",
+                  color: "#f4f1ea",
+                  fontSize: "13.5px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={showResults}
+                  onChange={(e) => setShowResults(e.target.checked)}
+                  style={{ width: "17px", height: "17px", accentColor: "#e7b84e", marginTop: "1px" }}
+                />
+                <span>
+                  Show results to voters
+                  <span style={{ display: "block", color: "#9aa3b8", fontWeight: 500, fontSize: "12px", marginTop: "2px" }}>
+                    After submitting, voters see the totals for choice and scale questions. Written
+                    answers stay private either way.
+                  </span>
+                </span>
+              </label>
             </div>
 
             <div className="p-2col" style={{ display: "grid", gap: "12px" }}>

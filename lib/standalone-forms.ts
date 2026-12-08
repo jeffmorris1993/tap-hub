@@ -13,10 +13,9 @@
  */
 
 import {
-  MAX_LABEL,
-  MAX_OPTIONS,
   MAX_QUESTIONS,
   parseFieldList,
+  validateFieldItem,
   type SignupField,
 } from "./event-signup-forms";
 
@@ -42,20 +41,8 @@ export function validateFormFieldConfig(raw: unknown): string | null {
   if (raw.length === 0) return "Add at least one question.";
   if (raw.length > MAX_QUESTIONS) return `Keep it to ${MAX_QUESTIONS} questions or fewer.`;
   for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const f = item as Record<string, unknown>;
-    const label = typeof f.label === "string" ? f.label.trim() : "";
-    if (!label) return "Every question needs a label (or delete the empty one).";
-    if (label.length > MAX_LABEL) {
-      return `Question labels need to stay under ${MAX_LABEL} characters.`;
-    }
-    if (f.type === "select" || f.type === "checkboxes") {
-      const options = Array.isArray(f.options)
-        ? f.options.filter((o) => typeof o === "string" && o.trim())
-        : [];
-      if (options.length === 0) return `"${label}" needs at least one option (one per line).`;
-      if (options.length > MAX_OPTIONS) return `"${label}" has too many options (max ${MAX_OPTIONS}).`;
-    }
+    const problem = validateFieldItem(item);
+    if (problem) return problem;
   }
   return null;
 }

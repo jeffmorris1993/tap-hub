@@ -15,7 +15,10 @@
  * - event_signups.attendance text   'yes' | 'maybe' (attendee rows only)
  */
 
-export type SignupFieldType = "text" | "textarea" | "select" | "checkboxes";
+export type SignupFieldType = "text" | "textarea" | "select" | "checkboxes" | "scale";
+
+/** Linear scale bounds. min is 0 or 1 (Google Forms convention). */
+export type ScaleSpec = { min: 0 | 1; max: number; minLabel?: string; maxLabel?: string };
 
 export type SignupField = {
   /** Stable key, generated once when the question is added. Label edits keep it. */
@@ -25,6 +28,8 @@ export type SignupField = {
   required: boolean;
   /** select / checkboxes only. */
   options?: string[];
+  /** scale only; absent means DEFAULT_SCALE. */
+  scale?: ScaleSpec;
 };
 
 export type SignupRole = "attendee" | "volunteer";
@@ -50,17 +55,57 @@ export const MAX_OPTIONS = 20;
 export const MAX_OPTION = 120;
 export const MAX_ANSWER = 2000;
 
+export const DEFAULT_SCALE: ScaleSpec = { min: 1, max: 5 };
+/** Google Forms caps linear scales at 10. */
+export const SCALE_MAX_LIMIT = 10;
+export const MAX_SCALE_LABEL = 40;
+
 export const FIELD_TYPES: { value: SignupFieldType; label: string }[] = [
   { value: "text", label: "Short answer" },
   { value: "textarea", label: "Paragraph" },
   { value: "select", label: "Choose one" },
   { value: "checkboxes", label: "Choose many" },
+  { value: "scale", label: "Linear scale" },
 ];
 
-const FIELD_TYPE_VALUES: SignupFieldType[] = ["text", "textarea", "select", "checkboxes"];
+const FIELD_TYPE_VALUES: SignupFieldType[] = ["text", "textarea", "select", "checkboxes", "scale"];
 
 export function isChoiceType(type: SignupFieldType): boolean {
   return type === "select" || type === "checkboxes";
+}
+
+/** The field's scale, defaulted and clamped — never trust the stored shape. */
+export function scaleSpec(field: Pick<SignupField, "scale">): ScaleSpec {
+  return normalizeScale(field.scale);
+}
+
+export function scaleValues(field: Pick<SignupField, "scale">): number[] {
+  const { min, max } = scaleSpec(field);
+  return Array.from({ length: max - min + 1 }, (_, i) => min + i);
+}
+
+function normalizeScale(raw: unknown): ScaleSpec {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_SCALE };
+  const s = raw as Record<string, unknown>;
+  const min: 0 | 1 = s.min === 0 ? 0 : 1;
+  const max =
+    typeof s.max === "number" && Number.isInteger(s.max)
+      ? Math.min(Math.max(s.max, min + 1), SCALE_MAX_LIMIT)
+      : DEFAULT_SCALE.max;
+  const minLabel =
+    typeof s.minLabel === "string" && s.minLabel.trim()
+      ? s.minLabel.trim().slice(0, MAX_SCALE_LABEL)
+      : undefined;
+  const maxLabel =
+    typeof s.maxLabel === "string" && s.maxLabel.trim()
+      ? s.maxLabel.trim().slice(0, MAX_SCALE_LABEL)
+      : undefined;
+  return {
+    min,
+    max,
+    ...(minLabel ? { minLabel } : {}),
+    ...(maxLabel ? { maxLabel } : {}),
+  };
 }
 
 export function emptySignupQuestions(): SignupQuestions {
@@ -81,12 +126,15 @@ function parseField(raw: unknown): SignupField | null {
         .slice(0, MAX_OPTIONS)
     : undefined;
   if (isChoiceType(type) && (!options || options.length === 0)) return null;
+  // A malformed scale degrades to the default rather than dropping the field.
+  const scale = type === "scale" ? normalizeScale(f.scale) : undefined;
   return {
     id: f.id.trim().slice(0, 60),
     label: f.label.trim().slice(0, MAX_LABEL),
     type,
     required: f.required === true,
     ...(options ? { options } : {}),
+    ...(scale ? { scale } : {}),
   };
 }
 
@@ -160,10 +208,51 @@ export function newFieldId(label: string, existingIds: string[]): string {
 }
 
 /**
- * Admin-save check of an untrusted question config. Runs on the RAW value
- * (before parseSignupQuestions), because the parse silently drops exactly the
- * mistakes an admin needs to hear about — blank labels, choice questions with
- * no options. Returns a human-readable problem, or null when clean.
+ * Save-time check of ONE raw field config item. Runs on the RAW value (before
+ * parseFieldList), because the parse silently drops exactly the mistakes an
+ * admin needs to hear about — blank labels, choice questions with no options.
+ * Shared by events, standalone forms, and announcement polls. Returns a
+ * human-readable problem, or null when clean.
+ */
+export function validateFieldItem(item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const f = item as Record<string, unknown>;
+  const label = typeof f.label === "string" ? f.label.trim() : "";
+  if (!label) return "Every question needs a label (or delete the empty one).";
+  if (label.length > MAX_LABEL) {
+    return `Question labels need to stay under ${MAX_LABEL} characters.`;
+  }
+  if (f.type === "select" || f.type === "checkboxes") {
+    const options = Array.isArray(f.options)
+      ? f.options.filter((o) => typeof o === "string" && o.trim())
+      : [];
+    if (options.length === 0) {
+      return `"${label}" needs at least one option (one per line).`;
+    }
+    if (options.length > MAX_OPTIONS) {
+      return `"${label}" has too many options (max ${MAX_OPTIONS}).`;
+    }
+  }
+  if (f.type === "scale" && f.scale != null) {
+    if (typeof f.scale !== "object") return `"${label}" has an invalid scale.`;
+    const s = f.scale as Record<string, unknown>;
+    if (s.min != null && s.min !== 0 && s.min !== 1) {
+      return `"${label}": the scale must start at 0 or 1.`;
+    }
+    const min = s.min === 0 ? 0 : 1;
+    if (
+      s.max != null &&
+      (typeof s.max !== "number" || !Number.isInteger(s.max) || s.max < min + 1 || s.max > SCALE_MAX_LIMIT)
+    ) {
+      return `"${label}": the scale must end between ${min + 1} and ${SCALE_MAX_LIMIT}.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Admin-save check of an untrusted question config (role-keyed, for events).
+ * Per-item rules live in validateFieldItem.
  */
 export function validateQuestionConfig(raw: unknown): string | null {
   if (!raw || typeof raw !== "object") return null;
@@ -174,24 +263,8 @@ export function validateQuestionConfig(raw: unknown): string | null {
       return `Keep it to ${MAX_QUESTIONS} ${role} questions or fewer.`;
     }
     for (const item of list) {
-      if (!item || typeof item !== "object") continue;
-      const f = item as Record<string, unknown>;
-      const label = typeof f.label === "string" ? f.label.trim() : "";
-      if (!label) return "Every custom question needs a label (or delete the empty one).";
-      if (label.length > MAX_LABEL) {
-        return `Question labels need to stay under ${MAX_LABEL} characters.`;
-      }
-      if (f.type === "select" || f.type === "checkboxes") {
-        const options = Array.isArray(f.options)
-          ? f.options.filter((o) => typeof o === "string" && o.trim())
-          : [];
-        if (options.length === 0) {
-          return `"${label}" needs at least one option (one per line).`;
-        }
-        if (options.length > MAX_OPTIONS) {
-          return `"${label}" has too many options (max ${MAX_OPTIONS}).`;
-        }
-      }
+      const problem = validateFieldItem(item);
+      if (problem) return problem;
     }
   }
   return null;
@@ -227,6 +300,18 @@ export function validateAnswers(fields: SignupField[], answers: SignupAnswers): 
       }
       continue;
     }
+    if (field.type === "scale") {
+      const { min, max } = scaleSpec(field);
+      if (text) {
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < min || n > max) {
+          errors[field.id] = "Pick a number on the scale.";
+        }
+      } else if (field.required) {
+        errors[field.id] = "Pick a number on the scale.";
+      }
+      continue;
+    }
     if (field.required && !text) {
       errors[field.id] = "This one's required.";
     } else if (text.length > MAX_ANSWER) {
@@ -259,6 +344,13 @@ export function buildStoredResponses(
     const text = typeof value === "string" ? value.trim().slice(0, MAX_ANSWER) : "";
     if (!text) continue;
     if (field.type === "select" && !(field.options ?? []).includes(text)) continue;
+    if (field.type === "scale") {
+      const { min, max } = scaleSpec(field);
+      const n = Number(text);
+      if (!Number.isInteger(n) || n < min || n > max) continue;
+      out.push({ id: field.id, label: field.label, value: String(n) });
+      continue;
+    }
     out.push({ id: field.id, label: field.label, value: text });
   }
   return out;
